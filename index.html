@@ -1353,7 +1353,106 @@
     }
 
     // ==================== AL-QUR'AN DIGITAL ====================
-    let activeSurahNo = 1, isMurattalPlaying = false;
+    let activeSurahNo = 1, activeAyahIdx = 0, isMurattalPlaying = false;
+    const murattalAudio = new Audio();
+    murattalAudio.preload = 'auto';
+    const nextAyahPreload = new Audio();
+    nextAyahPreload.preload = 'auto';
+
+    const QARI_EDITIONS = {
+      mishary: 'ar.alafasy',
+      abdulbasit: 'ar.abdulbasitmurattal',
+      maher: 'ar.mahermuaiqly'
+    };
+
+    function getGlobalAyahNo(surahNo, ayahIdx) {
+      let offset = 0;
+      for (const s of ALL_SURAHS) {
+        if (s.no === surahNo) break;
+        offset += s.ayat;
+      }
+      return offset + ayahIdx + 1;
+    }
+
+    function getAyahAudioUrl(surahNo, ayahIdx, qariKey) {
+      const edition = QARI_EDITIONS[qariKey] || 'ar.alafasy';
+      const gNo = getGlobalAyahNo(surahNo, ayahIdx);
+      return `https://cdn.islamic.network/quran/audio/128/${edition}/${gNo}.mp3`;
+    }
+
+    function prefetchNextAyah(s, ayahIdx, qariKey) {
+      if (!s || !s.verses || ayahIdx + 1 >= s.verses.length) return;
+      const nextUrl = getAyahAudioUrl(s.no, ayahIdx + 1, qariKey);
+      if (nextAyahPreload.src !== nextUrl) {
+        nextAyahPreload.src = nextUrl;
+        nextAyahPreload.load();
+      }
+    }
+
+    function setMurattalUI({ playing, loading, surahName, ayahNum, statusText }) {
+      isMurattalPlaying = playing;
+      const btn = document.getElementById('murattal-play-btn');
+      const statusEl = document.getElementById('murattal-status');
+      const titleEl = document.getElementById('murattal-title');
+      if (titleEl) titleEl.textContent = `QS. ${surahName} • Ayat ${ayahNum}`;
+      if (btn) {
+        btn.innerHTML = loading
+          ? '<i data-lucide="loader-2" class="w-5 h-5 animate-spin"></i>'
+          : (playing ? '<i data-lucide="pause" class="w-5 h-5"></i>' : '<i data-lucide="play" class="w-5 h-5 ml-0.5"></i>');
+      }
+      if (statusEl) {
+        statusEl.textContent = statusText || (loading ? 'Memuat audio ayat...' : (playing ? 'Sedang memutar murattal...' : 'Siap diputar (Per Ayat)'));
+      }
+      lucide.createIcons();
+    }
+
+    function playMurattalAyah(surahNo, ayahIdx = 0, autoAdvance = true) {
+      const s = ALL_SURAHS.find(x => x.no === surahNo) || ALL_SURAHS[0];
+      const safeIdx = Math.max(0, Math.min(ayahIdx, (s.verses?.length || 1) - 1));
+      const qariKey = document.getElementById('qari-select')?.value || 'mishary';
+
+      activeSurahNo = s.no;
+      activeAyahIdx = safeIdx;
+      murattalAudio.dataset.autoAdvance = autoAdvance ? '1' : '0';
+
+      const src = getAyahAudioUrl(s.no, safeIdx, qariKey);
+      setMurattalUI({ playing: false, loading: true, surahName: s.name, ayahNum: safeIdx + 1 });
+
+      try {
+        murattalAudio.pause();
+        murattalAudio.src = src;
+        murattalAudio.load();
+        const p = murattalAudio.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            setMurattalUI({ playing: true, loading: false, surahName: s.name, ayahNum: safeIdx + 1 });
+            if (autoAdvance) prefetchNextAyah(s, safeIdx, qariKey);
+          }).catch(() => {
+            setMurattalUI({ playing: false, loading: false, surahName: s.name, ayahNum: safeIdx + 1, statusText: 'Gagal memutar audio (cek koneksi)' });
+            showToast('Audio gagal diputar, periksa koneksi internet.', 'warn');
+          });
+        } else {
+          setMurattalUI({ playing: true, loading: false, surahName: s.name, ayahNum: safeIdx + 1 });
+        }
+      } catch (e) {
+        setMurattalUI({ playing: false, loading: false, surahName: s.name, ayahNum: safeIdx + 1, statusText: 'Kesalahan pemutar audio' });
+      }
+    }
+
+    murattalAudio.addEventListener('ended', () => {
+      const s = ALL_SURAHS.find(x => x.no === activeSurahNo) || ALL_SURAHS[0];
+      if (murattalAudio.dataset.autoAdvance === '1' && activeAyahIdx + 1 < (s.verses?.length || 0)) {
+        playMurattalAyah(s.no, activeAyahIdx + 1, true);
+      } else {
+        setMurattalUI({ playing: false, loading: false, surahName: s.name, ayahNum: activeAyahIdx + 1 });
+      }
+    });
+
+    murattalAudio.addEventListener('error', () => {
+      const s = ALL_SURAHS.find(x => x.no === activeSurahNo) || ALL_SURAHS[0];
+      setMurattalUI({ playing: false, loading: false, surahName: s.name, ayahNum: activeAyahIdx + 1, statusText: 'Audio ayat tidak tersedia' });
+    });
+
     function renderSurahList() {
       const q = (document.getElementById('quran-search')?.value || '').toLowerCase();
       const filtered = ALL_SURAHS.filter(s => s.name.toLowerCase().includes(q) || String(s.no).includes(q));
@@ -1372,10 +1471,15 @@
 
     function openSurah(no) {
       activeSurahNo = no;
+      activeAyahIdx = 0;
       const s = ALL_SURAHS.find(x => x.no === no) || ALL_SURAHS[0];
       state.lastRead = { surah: s.name, no: s.no };
       document.getElementById('dash-last-read').textContent = `QS. ${s.name} : Ayat 1`;
-      document.getElementById('murattal-title').textContent = `QS. ${s.name}`;
+      if (!isMurattalPlaying) {
+        murattalAudio.pause();
+        murattalAudio.src = '';
+        setMurattalUI({ playing: false, loading: false, surahName: s.name, ayahNum: 1 });
+      }
       saveState();
 
       document.getElementById('quran-reader-content').innerHTML = `
@@ -1391,7 +1495,12 @@
             <div class="border-b border-slate-100 dark:border-slate-800/70 pb-5">
               <div class="flex items-center justify-between mb-2">
                 <span class="px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400 text-[11px] font-bold">${s.no}:${i + 1}</span>
-                <button onclick="copyTextSafe('${v.ar} - ${v.id}')" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400"><i data-lucide="copy" class="w-4 h-4"></i></button>
+                <div class="flex items-center gap-1">
+                  <button onclick="playMurattalAyah(${s.no}, ${i}, false)" class="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 text-emerald-800 dark:text-emerald-300 text-[11px] font-semibold flex items-center gap-1">
+                    <i data-lucide="volume-2" class="w-3.5 h-3.5"></i> Putar
+                  </button>
+                  <button onclick="copyTextSafe('${v.ar} - ${v.id}')" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400"><i data-lucide="copy" class="w-4 h-4"></i></button>
+                </div>
               </div>
               <p class="font-arabic text-3xl text-right leading-loose mb-3" dir="rtl">${v.ar}</p>
               <p class="text-xs italic text-emerald-700 dark:text-emerald-400 mb-1">${v.lt}</p>
@@ -1405,11 +1514,17 @@
     }
 
     function toggleMurattal() {
-      isMurattalPlaying = !isMurattalPlaying;
-      const btn = document.getElementById('murattal-play-btn');
-      btn.innerHTML = isMurattalPlaying ? '<i data-lucide="pause" class="w-5 h-5"></i>' : '<i data-lucide="play" class="w-5 h-5 ml-0.5"></i>';
-      document.getElementById('murattal-status').textContent = isMurattalPlaying ? 'Sedang memutar murattal...' : 'Siap diputar (Simulasi Audio)';
-      lucide.createIcons();
+      const s = ALL_SURAHS.find(x => x.no === activeSurahNo) || ALL_SURAHS[0];
+      if (isMurattalPlaying && !murattalAudio.paused) {
+        murattalAudio.pause();
+        setMurattalUI({ playing: false, loading: false, surahName: s.name, ayahNum: activeAyahIdx + 1 });
+      } else if (murattalAudio.src && murattalAudio.paused && murattalAudio.currentTime > 0 && !murattalAudio.ended) {
+        murattalAudio.play().then(() => {
+          setMurattalUI({ playing: true, loading: false, surahName: s.name, ayahNum: activeAyahIdx + 1 });
+        }).catch(() => playMurattalAyah(activeSurahNo, activeAyahIdx, true));
+      } else {
+        playMurattalAyah(activeSurahNo, activeAyahIdx, true);
+      }
     }
 
     // ==================== ZIKIR & TASBIH ====================
