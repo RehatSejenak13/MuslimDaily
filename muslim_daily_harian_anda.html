@@ -1497,10 +1497,27 @@
     let activeAyahIdx = 0;
     let isAudioPlaying = false;
     const quranAudio = new Audio();
-    quranAudio.preload = 'metadata';
+    quranAudio.preload = 'auto';
+
+    // Pre-fetch audio element for smooth transition to the next ayah
+    const nextAyahPreloader = new Audio();
+    nextAyahPreloader.preload = 'auto';
 
     function getAyahAudioUrl(globalAyahNum, edition) {
       return `https://cdn.islamic.network/quran/audio/128/${edition}/${globalAyahNum}.mp3`;
+    }
+
+    function prefetchNextAyah(surahIdx, ayahIdx, edition) {
+      const s = SURAH_DATA[surahIdx];
+      if (!s) return;
+      const nextV = s.verses[ayahIdx + 1];
+      if (nextV) {
+        const nextUrl = getAyahAudioUrl(nextV.g, edition);
+        if (nextAyahPreloader.src !== nextUrl) {
+          nextAyahPreloader.src = nextUrl;
+          nextAyahPreloader.load();
+        }
+      }
     }
 
     function setAudioPlayerUI({ playing, loading, surahName, ayahNum, errorMsg }) {
@@ -1535,20 +1552,36 @@
       const src = getAyahAudioUrl(v.g, edition);
       setAudioPlayerUI({ playing: false, loading: true, surahName: s.name, ayahNum: v.n });
 
-      if (quranAudio.src !== src) {
+      try {
+        quranAudio.pause();
         quranAudio.src = src;
         quranAudio.load();
-      }
 
-      quranAudio.play()
-        .then(() => {
+        const playPromise = quranAudio.play();
+        if (playPromise && typeof playPromise.then === 'function') {
+          playPromise
+            .then(() => {
+              setAudioPlayerUI({ playing: true, loading: false, surahName: s.name, ayahNum: v.n });
+              if (autoAdvance) prefetchNextAyah(surahIdx, ayahIdx, edition);
+            })
+            .catch(() => {
+              setAudioPlayerUI({ playing: false, loading: false, surahName: s.name, ayahNum: v.n, errorMsg: 'Gagal memutar audio (cek koneksi/browser)' });
+              showToast('Audio gagal diputar, periksa koneksi internet.', 'warn');
+            });
+        } else {
           setAudioPlayerUI({ playing: true, loading: false, surahName: s.name, ayahNum: v.n });
-        })
-        .catch(() => {
-          setAudioPlayerUI({ playing: false, loading: false, surahName: s.name, ayahNum: v.n, errorMsg: 'Gagal memuat audio (cek koneksi)' });
-          showToast('Audio gagal dimuat, periksa koneksi internet.', 'warn');
-        });
+        }
+      } catch (err) {
+        setAudioPlayerUI({ playing: false, loading: false, surahName: s.name, ayahNum: v.n, errorMsg: 'Terjadi kesalahan pemutar audio' });
+        showToast('Terjadi kesalahan pada pemutar audio.', 'warn');
+      }
     }
+
+    quranAudio.addEventListener('playing', () => {
+      const s = SURAH_DATA[activeSurahIdx] || SURAH_DATA[0];
+      const v = s.verses[activeAyahIdx] || s.verses[0];
+      setAudioPlayerUI({ playing: true, loading: false, surahName: s.name, ayahNum: v.n });
+    });
 
     quranAudio.addEventListener('ended', () => {
       const s = SURAH_DATA[activeSurahIdx] || SURAH_DATA[0];
@@ -1580,13 +1613,13 @@
     function toggleAudioPreview() {
       const s = SURAH_DATA[activeSurahIdx] || SURAH_DATA[0];
       const v = s.verses[activeAyahIdx] || s.verses[0];
-      if (isAudioPlaying) {
+      if (isAudioPlaying && !quranAudio.paused) {
         quranAudio.pause();
         setAudioPlayerUI({ playing: false, loading: false, surahName: s.name, ayahNum: v.n });
       } else if (quranAudio.src && quranAudio.paused && quranAudio.currentTime > 0 && !quranAudio.ended) {
         quranAudio.play().then(() => {
           setAudioPlayerUI({ playing: true, loading: false, surahName: s.name, ayahNum: v.n });
-        });
+        }).catch(() => playAyahAt(activeSurahIdx, activeAyahIdx, true));
       } else {
         playAyahAt(activeSurahIdx, activeAyahIdx, true);
       }
