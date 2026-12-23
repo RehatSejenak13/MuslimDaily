@@ -11,6 +11,7 @@
   let user = null;
   let syncTimer = null;
   let loadingCloud = false;
+  let cloudChannel = null;
 
   const $ = id => document.getElementById(id);
 
@@ -209,8 +210,8 @@
 
     if (profileError) throw profileError;
 
-    await pullCloudState();
-  }
+await pullCloudState();
+subscribeRealtime();
 
   async function pullCloudState() {
     if (!user || loadingCloud) return;
