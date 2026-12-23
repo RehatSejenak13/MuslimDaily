@@ -231,8 +231,16 @@
           STORAGE_KEY,
           JSON.stringify(data.app_state)
         );
-        location.reload();
-        return;
+const reloadKey = 'md_cloud_state_applied';
+
+if (sessionStorage.getItem(reloadKey) !== user.id) {
+  sessionStorage.setItem(reloadKey, user.id);
+  location.reload();
+  return;
+}
+
+sessionStorage.removeItem(reloadKey);
+return;
       }
 
       await pushCloudState();
