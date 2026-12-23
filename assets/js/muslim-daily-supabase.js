@@ -328,11 +328,12 @@ if (!db || !user) return;
     });
   }
 
-  window.MuslimDailyCloud = {
-    get user() { return user; },
-    syncNow: pushCloudState,
-    getClient: () => db
-  };
+window.MuslimDailyCloud = {
+  get user() { return user; },
+  syncNow: pushCloudState,
+  scheduleSync: scheduleSync,
+  getClient: () => db
+};
 
   window.addEventListener('DOMContentLoaded', () => {
     init().catch(error => {
