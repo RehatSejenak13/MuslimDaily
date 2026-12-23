@@ -997,11 +997,17 @@
     }
 
     function saveState() {
-      try {
-        localStorage.setItem('muslim_daily_pro_v1', JSON.stringify(state));
-      } catch (e) { console.error(e); }
-    }
+  try {
+    localStorage.setItem('muslim_daily_pro_v1', JSON.stringify(state));
 
+    // Jadwalkan sinkronisasi otomatis ke Supabase
+    if (window.MuslimDailyCloud?.scheduleSync) {
+      window.MuslimDailyCloud.scheduleSync();
+    }
+  } catch (e) {
+    console.error('Gagal menyimpan data Muslim Daily:', e);
+  }
+}
     // ==================== UI HELPERS ====================
     function showToast(msg, type = 'success') {
       const container = document.getElementById('toast-container');
