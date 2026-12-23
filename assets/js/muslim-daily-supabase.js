@@ -242,7 +242,7 @@
   }
 
   async function pushCloudState() {
-    if (!db || !user || loadingCloud) return;
+if (!db || !user) return;
 
     const { error } = await db
       .from('user_app_state')
